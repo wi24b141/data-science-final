@@ -1,0 +1,13 @@
+Salon/
+artifacts/
+*.csv
+*.xlsx
+*.parquet
+
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+dist/
+*.zip
