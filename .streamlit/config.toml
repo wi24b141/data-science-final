@@ -1,0 +1,38 @@
+[theme]
+base = "light"
+primaryColor = "#6b4f3a"
+backgroundColor = "#f3f0ea"
+secondaryBackgroundColor = "#ebe8e2"
+textColor = "#1f1d1a"
+linkColor = "#6b4f3a"
+borderColor = "#e3ded5"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "9px"
+font = "Inter, Segoe UI, system-ui, sans-serif"
+headingFont = "Inter, Segoe UI, system-ui, sans-serif"
+codeFont = "Cascadia Code, Consolas, monospace"
+baseFontSize = 14
+greenColor = "#3f5e49"
+greenBackgroundColor = "#e3e5dd"
+greenTextColor = "#3f5e49"
+orangeColor = "#b07d2a"
+orangeBackgroundColor = "#efe6d6"
+orangeTextColor = "#85591a"
+yellowColor = "#b07d2a"
+yellowBackgroundColor = "#efe6d6"
+yellowTextColor = "#85591a"
+redColor = "#9b3535"
+redBackgroundColor = "#eedfdb"
+redTextColor = "#9b3535"
+blueColor = "#4e6478"
+blueBackgroundColor = "#e3e3e0"
+blueTextColor = "#4e6478"
+
+[theme.sidebar]
+backgroundColor = "#fdfcf9"
+secondaryBackgroundColor = "#f3f0ea"
+borderColor = "#e3ded5"
+
+[client]
+toolbarMode = "minimal"
