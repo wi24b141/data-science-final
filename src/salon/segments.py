@@ -10,6 +10,7 @@ from sklearn.preprocessing import FunctionTransformer, StandardScaler
 from .categories import SERVICE_GROUP
 from .config import RANDOM_STATE
 
+N_PERSONAS = 8  # the choice is explained in notebook 02, section B4
 SHARE_GROUPS = sorted(set(SERVICE_GROUP.values()))
 SHARE_COLS = ["Share_" + g.replace(" & ", "_").replace(" ", "_") for g in SHARE_GROUPS]
 LOG_COLS = ["Avg_Ticket"]
@@ -131,7 +132,7 @@ CATEGORY_LABEL = {
     "Share_Laser_Energy_Devices": "Laser & Device",
     "Share_Slimming_Body": "Slimming & Body",
     "Share_TCM_Wellness": "TCM & Wellness",
-    "Share_Eye_Other": "Eye & Specialty",
+    "Share_Eye_Other": "Eye & Specialty Treatment",
 }
 
 
