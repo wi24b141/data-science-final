@@ -90,6 +90,12 @@ def product_choices(lines: pd.DataFrame, catalog: pd.DataFrame, key=B.SESSION_KE
     return out[cols].reset_index(drop=True)
 
 
+def median_paid_price(lines: pd.DataFrame) -> pd.Series:
+    """Median price per unit of the products bought at the counter, per product category."""
+    paid = lines[(lines["line_class"] == "paid_retail") & (lines["qty"] > 0)]
+    return (paid["line_total"] / paid["qty"]).astype(float).groupby(paid["category"]).median()
+
+
 def two_level_table(cat_rules: pd.DataFrame, choices: pd.DataFrame, per_rule: int = 2,
                     min_product_visits: int = 2) -> pd.DataFrame:
     """Join each category rule with its top products.
