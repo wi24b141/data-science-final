@@ -59,6 +59,44 @@ def test_one_row_per_service_visit():
     assert visits["bought_retail"].sum() == 1
 
 
+def test_visit_table_paid_population():
+    L = frame(base_rows())
+    every, paid = P.visit_table(L), P.visit_table(L, population="paid")
+    assert every["is_redemption_only"].sum() == 1
+    assert len(paid) == len(every) - 1
+    assert paid["is_redemption_only"].sum() == 0
+    pd.testing.assert_frame_equal(paid, every[every["is_redemption_only"] == 0])
+
+
+def test_visit_table_rejects_an_unknown_population():
+    with pytest.raises(ValueError):
+        P.visit_table(frame(base_rows()), population="retail")
+
+
+def test_paid_population_keeps_the_full_history():
+    L = frame(base_rows())
+    row = visit(P.add_history_features(P.visit_table(L, population="paid"), L), "CS00001", "2024-03-10")
+    assert row["prior_visits"] == 2  # the redemption visit in between still counts as an earlier visit
+    assert row["prior_package_share"] == pytest.approx(0.5)
+
+
+def test_paid_model_has_no_redemption_feature():
+    assert "is_redemption_only" not in P.FEATURES  # always 0 on paid treatment visits
+    assert set(P.ALL_VISITS_FEATURES) - set(P.FEATURES) == {"is_redemption_only"}
+
+
+def test_prior_buyer_baseline():
+    visits = pd.DataFrame({"prior_retail_visits": [0.0, 1.0, 5.0, 0.0]})
+    assert P.prior_buyer_score(visits).tolist() == [0.0, 1.0, 1.0, 0.0]
+
+
+def test_prior_buyer_table():
+    out = P.prior_buyer_table(prior_buyer=[1, 1, 1, 1, 0, 0, 0, 0, 0, 0], bought=[1, 1, 1, 0, 1, 0, 0, 0, 0, 0])
+    assert out.loc["bought products before", ["bought today", "did not buy today", "visits"]].tolist() == [3, 1, 4]
+    assert out.loc["no earlier product purchase", ["bought today", "did not buy today", "visits"]].tolist() == [1, 5, 6]
+    assert out["purchase rate"].tolist() == pytest.approx([3 / 4, 1 / 6])
+
+
 def test_visit_features():
     visits = P.visit_table(frame(base_rows()))
     laser = visit(visits, "CS00001", "2024-01-10")
@@ -144,7 +182,7 @@ ITEMS = pd.DataFrame({"unit_price": [200.0, 100.0, np.nan]}, index=["S1", "S2", 
 def test_app_features_shape_and_order():
     known = P.client_history_now(frame(base_rows())).loc["CS00001"]
     for history_row in (known, None):
-        row = P.app_features(history_row, ["Laser & Energy Devices", "Classic Facials"], False, 3, ITEMS, ["S1", "S2"])
+        row = P.app_features(history_row, ["Laser & Energy Devices", "Classic Facials"], 3, ITEMS, ["S1", "S2"])
         assert list(row.columns) == P.FEATURES
         assert len(row) == 1
         assert row.notna().all().all()
@@ -158,15 +196,12 @@ def test_app_features_match_the_training_features():
     L = frame(rows)
     today = frame(rows + [line("CS00001", "2024-03-11", "paid_service", "S1", "Laser & Energy Devices", price=200.0)])
     trained = visit(P.add_history_features(P.visit_table(today), today), "CS00001", "2024-03-11")
-    live = P.app_features(P.client_history_now(L).loc["CS00001"], ["Laser & Energy Devices"], False, 3, ITEMS, ["S1"])
+    live = P.app_features(P.client_history_now(L).loc["CS00001"], ["Laser & Energy Devices"], 3, ITEMS, ["S1"])
     assert live.iloc[0].to_dict() == pytest.approx(trained[P.FEATURES].astype(float).to_dict())
 
 
 def test_app_features_odd_input():
-    redemption = P.app_features(None, ["Laser & Energy Devices"], True, 3, ITEMS, ["S1"])
-    assert redemption["log_paid_service_myr"].iloc[0] == 0
-    assert redemption["is_redemption_only"].iloc[0] == 1
-    odd = P.app_features(None, ["No such category"], False, 3, ITEMS, ["S3", "unknown"])
+    odd = P.app_features(None, ["No such category"], 3, ITEMS, ["S3", "unknown"])
     assert odd.notna().all().all()
     assert odd["log_paid_service_myr"].iloc[0] == 0
 

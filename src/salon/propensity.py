@@ -1,6 +1,7 @@
 """Visit-level features and scores for the purchase-propensity model.
 
 One row is one treatment visit. The target is a paid retail purchase on the same customer-day.
+The main model uses only visits with a paid treatment, the same population as the rules.
 All features are known at the counter before the purchase: the treatments of this visit and the history
 of the client up to the day before.
 """
@@ -18,7 +19,9 @@ VISIT_FEATURES = CATEGORY_FEATURES + ["n_services", "is_redemption_only", "log_p
                                       "visit_discount_rate", "month_sin", "month_cos"]
 HISTORY_FEATURES = ["prior_visits", "is_first_visit", "days_since_prev", "tenure_days", "prior_retail_visits",
                     "prior_retail_share", "log_prior_retail_myr", "prior_package_share"]
-FEATURES = VISIT_FEATURES + HISTORY_FEATURES
+ALL_VISITS_FEATURES = VISIT_FEATURES + HISTORY_FEATURES
+# is_redemption_only is always 0 on visits with a paid treatment
+FEATURES = [f for f in ALL_VISITS_FEATURES if f != "is_redemption_only"]
 FIRST_VISIT = {f: float(f == "is_first_visit") for f in HISTORY_FEATURES}
 
 
@@ -27,11 +30,14 @@ def _month_features(month) -> tuple:
     return np.sin(angle), np.cos(angle)
 
 
-def visit_table(L: pd.DataFrame) -> pd.DataFrame:
+def visit_table(L: pd.DataFrame, population: str = "all") -> pd.DataFrame:
     """One row per treatment visit with the target bought_retail and the features of the visit itself.
 
-    Package redemptions count as visits. Walk-ins without a code stay separate sessions.
+    population="all" also has the visits with only package redemptions, population="paid" drops them.
+    Walk-ins without a code stay separate sessions.
     """
+    if population not in ("all", "paid"):
+        raise ValueError(f"unknown population: {population}")
     lines = baskets.add_session_id(L)
     services = lines[lines["line_class"].isin(VISIT_CLASSES)]
     g = services.groupby("session_id")
@@ -53,7 +59,7 @@ def visit_table(L: pd.DataFrame) -> pd.DataFrame:
     out["log_paid_service_myr"] = np.log1p(money["total"].fillna(0.0))
     out["visit_discount_rate"] = (money["discount"] / money["gross"].where(money["gross"] > 0)).clip(0, 1).fillna(0.0)
     out["month_sin"], out["month_cos"] = _month_features(out["day"].dt.month)
-    return out
+    return out[out["is_redemption_only"] == 0] if population == "paid" else out
 
 
 def _client_days(L: pd.DataFrame) -> pd.DataFrame:
@@ -112,21 +118,37 @@ def client_history_now(L: pd.DataFrame) -> pd.DataFrame:
     return history[history["day"] == today].set_index("customer_code")[HISTORY_FEATURES]
 
 
-def app_features(history_row: pd.Series | None, categories: list[str], is_redemption: bool, month: int,
+def app_features(history_row: pd.Series | None, categories: list[str], month: int,
                  items: pd.DataFrame, selected_codes: list[str]) -> pd.DataFrame:
-    """One row in FEATURES order for the visit at the counter. history_row=None means a new or walk-in client.
+    """One row in FEATURES order for a paid treatment visit. history_row=None means a new or walk-in client.
 
+    The model is fitted on paid treatments, so it has no score for a visit that only redeems a package.
     items has the item code as index. The paid amount is the sum of the list prices, without a discount.
     """
     codes = list(dict.fromkeys(selected_codes))
-    paid = 0.0 if is_redemption else float(items["unit_price"].reindex(codes).fillna(0.0).sum())
+    paid = float(items["unit_price"].reindex(codes).fillna(0.0).sum())
     month_sin, month_cos = _month_features(month)
     row = {f"cat_{c}": float(c in categories) for c in SERVICE_CATEGORIES}
-    row |= {"n_services": len(codes), "is_redemption_only": float(is_redemption),
-            "log_paid_service_myr": np.log1p(paid), "visit_discount_rate": 0.0,
+    row |= {"n_services": len(codes), "log_paid_service_myr": np.log1p(paid), "visit_discount_rate": 0.0,
             "month_sin": month_sin, "month_cos": month_cos}
     row |= FIRST_VISIT if history_row is None else history_row[HISTORY_FEATURES].to_dict()
     return pd.DataFrame([row])[FEATURES].astype(float)
+
+
+def prior_buyer_score(visits: pd.DataFrame) -> np.ndarray:
+    """Baseline with one feature: 1 if the client bought a retail product on an earlier day, else 0."""
+    return (visits["prior_retail_visits"] > 0).to_numpy(dtype=float)
+
+
+def prior_buyer_table(prior_buyer, bought) -> pd.DataFrame:
+    """2x2 table of visits: earlier retail buyer yes or no against a purchase today, with both purchase rates."""
+    prior_buyer, bought = np.asarray(prior_buyer, dtype=bool), np.asarray(bought, dtype=bool)
+    out = pd.DataFrame({name: {"bought today": int(bought[g].sum()), "did not buy today": int((~bought[g]).sum())}
+                        for name, g in [("bought products before", prior_buyer),
+                                        ("no earlier product purchase", ~prior_buyer)]}).T
+    out["visits"] = out.sum(axis=1)
+    out["purchase rate"] = out["bought today"] / out["visits"]
+    return out
 
 
 def gains(y, score) -> np.ndarray:
