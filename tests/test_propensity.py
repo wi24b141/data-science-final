@@ -168,12 +168,24 @@ def test_client_history_now_counts_everything_up_to_the_last_day():
     history = P.client_history_now(frame(base_rows()))
     assert history.index.name == "customer_code"
     assert sorted(history.index) == ["CS00001", "CS00002", "CS00003"]
-    assert list(history.columns) == P.HISTORY_FEATURES
+    assert list(history.columns) == P.HISTORY_FEATURES + P.HISTORY_DISPLAY
     row = history.loc["CS00001"]
     assert row["prior_visits"] == 3
     assert row["days_since_prev"] == 1  # as of 2024-03-11
     assert history.loc["CS00003", "is_first_visit"] == 1  # only bought retail so far
     assert history.loc["CS00003", "prior_retail_visits"] == 1
+
+
+def test_client_history_now_has_the_last_product_purchase():
+    later = line("CS00001", "2024-03-01", "paid_retail", "P2", "Masks")
+    package = line("CS00001", "2024-03-05", "package_purchase", "PK", "Packages & Promos")
+    history = P.client_history_now(frame(base_rows() + [later, package]))
+    assert history.loc["CS00001", "last_product_date"] == pd.Timestamp("2024-03-01")
+    assert pd.isna(history.loc["CS00002", "last_product_date"])
+    # 3 treatment days and 1 product-only day, the day with only a package purchase is not a visit
+    assert history.loc["CS00001", "visit_days"] == 4
+    assert history.loc["CS00003", "visit_days"] == 1
+    assert (history["prior_retail_visits"] <= history["visit_days"]).all()
 
 
 ITEMS = pd.DataFrame({"unit_price": [200.0, 100.0, np.nan]}, index=["S1", "S2", "S3"])

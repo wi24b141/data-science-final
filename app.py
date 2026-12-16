@@ -1,9 +1,11 @@
 """Front-Desk Checkout Assistant built with Streamlit.
 
 Start with: streamlit run app.py
-The app only reads the anonymized files in artifacts/ (created by notebooks 01-03).
+The app only reads the anonymized files in artifacts/ (created by notebooks 01-04).
+Offers are saved in artifacts/pilot_log.csv. Set SALON_PILOT_LOG to use another file.
 """
 import html
+import os
 import sys
 from pathlib import Path
 
@@ -12,11 +14,13 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
+from salon import checkout
 from salon.icons import TABLER_PATHS, icon
 from salon.talking_points import talking_point
 
 ART = ROOT / "artifacts"
-UNKNOWN = "Unknown / walk-in"
+PILOT_LOG = Path(os.environ.get("SALON_PILOT_LOG", ART / "pilot_log.csv"))
+UNKNOWN = "Unknown (walk-in)"
 
 FAVICON = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
@@ -59,7 +63,8 @@ STYLE = """
 }
 [data-testid="stHeader"] { background: transparent; }
 [data-testid="stDecoration"] { display: none; }
-[data-testid="stMainBlockContainer"], .block-container { max-width: 1480px; padding-top: 2.4rem; padding-bottom: 2rem; }
+[data-testid="stMainBlockContainer"], .block-container { max-width: 1480px; padding: 0.8rem 2.2rem 1rem; }
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 0.6rem; }
 [data-testid="stSidebar"] { border-right: 1px solid var(--border); box-shadow: var(--shadow); }
 .tabler-icon { display: inline-block; vertical-align: middle; flex-shrink: 0; }
 
@@ -67,15 +72,21 @@ STYLE = """
   background: var(--surface); border: 1px solid var(--border) !important;
   border-radius: var(--radius); box-shadow: var(--shadow);
 }
-[class*="st-key-card_"] { padding: 4px 15px 15px; }
-.card { padding: 0 15px 14px; margin-bottom: 14px; }
-.card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 13px 0 9px; }
+[class*="st-key-card_"] { padding: 2px 15px 12px; gap: 0.3rem; }
+[class*="st-key-card_rec_"] { padding: 10px 15px 5px; }
+[class*="st-key-card_rec_"] [data-testid="stVerticalBlock"] { gap: 0.4rem; }
+[class*="st-key-card_rec_"] [data-testid="stExpander"] details { border: 0; background: transparent; }
+[class*="st-key-card_rec_"] [data-testid="stExpander"] summary { padding: 1px 0; min-height: 0; color: var(--text-tertiary); }
+[class*="st-key-card_rec_"] [data-testid="stExpander"] summary p { font-size: 11.5px; }
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+.card { padding: 0 15px 11px; }
+.card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0 6px; }
 .card-title { display: inline-flex; align-items: center; gap: 7px; font-size: 0.9rem; font-weight: 650; color: var(--text-secondary); }
 .card-meta { font-size: 10.5px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 
-.app-head { display: flex; align-items: center; gap: 13px; margin: 0 0 18px; }
+.app-head { display: flex; align-items: center; gap: 13px; margin: 0; }
 .brand-chip {
-  width: 46px; height: 46px; min-width: 46px; border-radius: 50%; display: grid; place-items: center;
+  width: 40px; height: 40px; min-width: 40px; border-radius: 50%; display: grid; place-items: center;
   background: linear-gradient(145deg, var(--accent), var(--accent-deep)); color: var(--on-color);
   box-shadow: 0 2px 10px rgba(107, 79, 58, 0.22);
 }
@@ -115,54 +126,44 @@ STYLE = """
   justify-content: center; padding: 26px 13px; box-shadow: var(--shadow-sm);
 }
 
-.rec-head { display: flex; align-items: center; gap: 10px; padding: 14px 0 10px; }
+.rec-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; align-items: center; }
+@media (max-width: 1000px) { .rec-grid { grid-template-columns: 1fr; gap: 8px; } }
+.rec-head { display: flex; align-items: center; gap: 10px; padding: 0 0 7px; }
 .rank-badge {
   width: 22px; height: 22px; min-width: 22px; border-radius: 50%; display: grid; place-items: center;
   font-size: 10.5px; font-weight: 620; font-variant-numeric: tabular-nums; color: var(--on-color); background: var(--stale);
 }
 .rank-badge.status-good { background: var(--good); color: var(--on-color); }
+.rank-badge.status-accent { background: var(--accent); color: var(--on-color); }
 .rank-badge.status-watch { background: var(--watch); color: var(--on-color); }
 .kind-chip { width: 34px; height: 34px; min-width: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--on-color); }
 .kind-item { background: var(--kind-item); }
 .kind-category { background: var(--kind-category); }
-.kind-popular { background: var(--kind-popular); }
+.kind-fallback { background: var(--kind-popular); }
 .kind-booking { background: var(--kind-booking); }
 .rec-info { flex: 1; min-width: 0; }
-.rec-name { font-size: 14px; font-weight: 620; letter-spacing: -0.01em; color: var(--text); }
+.rec-name { line-height: 1.35; font-size: 14px; font-weight: 620; letter-spacing: -0.01em; color: var(--text); }
 .rec-sub { font-size: 11.5px; color: var(--text-tertiary); margin-top: 1px; }
 .rec-price { font-family: var(--mono); font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; }
-.rec-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
-.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-bottom: 10px; }
-.metric {
-  position: relative; padding: 8px 10px; border-radius: var(--radius-sm);
-  background: var(--surface-elevated); border: 1px solid var(--border); cursor: help;
-}
-.metric-label { display: flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); }
-.metric-value { font-size: 17px; font-weight: 620; color: var(--text); font-variant-numeric: tabular-nums; margin-top: 2px; }
-.rec-caption { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin: 0 0 10px; }
+.rec-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+.rec-caption { font-size: 12px; color: var(--text-secondary); line-height: 1.45; margin: 0 !important; }
 .talking-point {
   padding: 10px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid var(--accent-border);
   font-size: 12.5px; font-weight: 500; line-height: 1.5; color: var(--text);
 }
 .talking-point .section-label { color: var(--accent); margin: 0 0 4px; }
 
+.tip { position: relative; cursor: help; }
 .tip:hover::after {
-  content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 100; width: 250px;
+  content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 6px); z-index: 100; width: 250px;
   background: var(--text); color: var(--on-color); font-size: 11px; font-weight: 500; line-height: 1.4;
   text-transform: none; letter-spacing: 0; padding: 6px 9px; border-radius: 6px; box-shadow: var(--shadow-lg); white-space: normal;
 }
-.metric-grid .tip:last-child:hover::after { left: auto; right: 0; }
 
-.data-list { display: flex; flex-direction: column; gap: 7px; margin: 0; }
-.data-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; }
-.data-row dt { display: flex; align-items: center; gap: 6px; color: var(--text-tertiary); font-weight: 540; }
-.data-row dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 580; text-align: right; color: var(--text); }
-.persona-box {
-  display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--radius-sm);
-  background: var(--surface-elevated); border: 1px solid var(--border); margin-bottom: 11px;
-}
-.persona-name { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.3; }
-.persona-sub { font-size: 10.5px; color: var(--text-tertiary); }
+.client-strip { display: flex; align-items: center; gap: 12px; padding-top: 11px; }
+.client-history { font-size: 12.5px; color: var(--text-secondary); margin-top: 1px; }
+.client-pills { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.client-strip + .note { margin: 10px 0 0; }
 
 .rank-row {
   display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 4px; border-radius: var(--radius-sm);
@@ -170,19 +171,30 @@ STYLE = """
 }
 .rank-row .rec-name { font-size: 12.5px; }
 .rank-row .rec-sub { line-height: 1.4; }
-.rank-chevron { color: var(--text-tertiary); display: flex; }
-
-details.card summary { list-style: none; cursor: pointer; }
-details.card summary::-webkit-details-marker { display: none; }
-details.card summary .rank-chevron { transition: transform 0.18s ease; }
-details.card[open] summary .rank-chevron { transform: rotate(90deg); }
 .explain { font-size: 12px; line-height: 1.55; color: var(--text-secondary); margin: 0; padding-left: 0; list-style: none; }
 .explain li { padding: 7px 0; border-top: 1px solid var(--border); }
 
-.foot { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-tertiary); margin-top: 18px; }
+.saved { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--good); }
+.saved-error { color: var(--critical); }
+.pilot-table { width: 100%; max-width: 560px; font-size: 12.5px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+.pilot-table th, .pilot-table td { text-align: left; padding: 6px 10px 6px 0; border: 0; border-bottom: 1px solid var(--border); }
+.pilot-table th { font-size: 10.5px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; }
+[class*="st-key-log_"] button { min-height: 30px; padding: 3px 8px; }
+[class*="st-key-log_"] button p { font-size: 11.5px; }
+
+.foot { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-tertiary); margin-top: 4px; }
 </style>
 """
 st.html(STYLE)
+
+BADGES = {  # tier: (text, colour, icon, meaning)
+    "proven": ("Strong evidence", "good", "circle-check",
+               "the pattern is clear in the older sales and it came back in the newest sales."),
+    "promising": ("Some evidence", "accent", "trending-up", "only one of these two checks was passed."),
+    "exploratory": ("Exploratory", "watch", "bulb", "not enough proof yet, so use it as an idea and not as a fact."),
+}
+TIER_STATUS = {"Champion": "good", "Active Regular": "good", "At-Risk Regular": "watch"}
+KIND_ICON = {"item": "target", "category": "category-2", "fallback": "shopping-cart"}
 
 
 @st.cache_data
@@ -191,38 +203,24 @@ def load():
     rules = pd.read_csv(ART / "rules_validated.csv")
     for c in ["antecedent_codes", "consequent_codes"]:
         rules[c] = rules[c].str.split("|")
-    cat_rules = pd.read_csv(ART / "category_rules_validated.csv")
-    choices = pd.read_csv(ART / "category_products.csv")
-    segs = pd.read_csv(ART / "client_segments.csv", index_col="customer_code")
-    profiles = pd.read_csv(ART / "cluster_profiles.csv")
-    products = pd.read_csv(ART / "products.csv", index_col="item_code")
-    return items, rules, cat_rules, choices, segs, profiles, products
+    clients = pd.read_csv(ART / "client_segments.csv", index_col="customer_code")[["persona", "RFM_Tier"]]
+    clients = clients.join(pd.read_csv(ART / "client_history.csv", index_col="customer_code"))
+    lines = pd.read_parquet(ART / "clean_lines.parquet", columns=["line_class", "base_code", "day"])
+    return {
+        "services": items[items["kind"] == "service"], "rules": rules, "clients": clients,
+        "cat_rules": pd.read_csv(ART / "category_rules_validated.csv"),
+        "choices": pd.read_csv(ART / "category_products.csv"),
+        "products": pd.read_csv(ART / "products.csv", index_col="item_code"),
+        "personas": sorted(pd.read_csv(ART / "cluster_profiles.csv")["persona"]),
+        "rates": pd.read_csv(ART / "propensity_metrics.csv").iloc[0][["rate_bought_before", "rate_not_bought_before"]],
+        "recent": checkout.recent_treatments(lines), "last_day": lines["day"].max(),
+    }
 
 
-items, rules, cat_rules, choices, segs, profiles, products = load()
-services = items[items["kind"] == "service"]
-rule_services = {c for codes in rules["antecedent_codes"] for c in codes}
-
-
-def trial_size(code: str):
-    """Cheaper variant of the same base product (e.g. 30ml instead of 200ml), if there is one."""
-    price = products.loc[code, "unit_price"]
-    same = products[(products["base_code"] == products.loc[code, "base_code"])
-                     & (products.index != code) & (products["unit_price"] < price)]
-    if same.empty:
-        return None
-    best = same.sort_values("unit_price").iloc[0]
-    return best["item_name"], best["unit_price"]
-
-
-def zhang_label(z: float) -> str:
-    if z >= 0.8:
-        return "very strong link"
-    if z >= 0.5:
-        return "strong link"
-    if z >= 0.2:
-        return "moderate link"
-    return "weak link"
+data = load()
+services, rules, cat_rules, products = data["services"], data["rules"], data["cat_rules"], data["products"]
+visited, sold = data["recent"]
+starred = checkout.starred_treatments(services, rules, cat_rules)
 
 
 def fmt_myr(x) -> str:
@@ -250,230 +248,177 @@ def note(kind: str, icon_name: str, text: str) -> str:
     return f'<div class="note note-{kind}">{icon(icon_name, 16)}<div>{text}</div></div>'
 
 
-def metric(icon_name: str, name: str, value: str, tip: str) -> str:
-    return (f'<div class="metric tip" data-tip="{e(tip)}"><div class="metric-label">{icon(icon_name, 12)} {name}</div>'
-            f'<div class="metric-value">{e(value)}</div></div>')
+def badge(tier: str) -> str:
+    text, status, icon_name, _ = BADGES[tier]
+    return f'<span class="pill status-{status}">{icon(icon_name, 11)} {text}</span>'
 
 
-def stability_pill(stable: bool) -> str:
-    if stable:
-        return f'<span class="pill status-good">{icon("circle-check", 11)} Still holds in recent months</span>'
-    return f'<span class="pill status-watch">{icon("clock-hour-4", 11)} Older pattern, not confirmed in recent months</span>'
+def client_strip(code: str, client, persona: str, package: bool) -> str:
+    """One row with persona, value tier and the purchase history of the client."""
+    who = code if client is not None else "Walk-in"
+    title = persona if client is None and persona == UNKNOWN else f"{who} · {persona}"
+    history, extra = "No Customer Code: walk-in or new client", ""
+    if client is not None:
+        history = checkout.history_text(client)
+        tier = client["RFM_Tier"]
+        extra = f'<span class="pill status-{TIER_STATUS.get(tier, "stale")}">{icon("crown", 11)} {e(tier)}</span>'
+        if client["prior_retail_visits"] > 0 and not package:
+            before, others = data["rates"]
+            tip = (f"On the newest visits, clients who had bought products before bought again on {before:.0%} of "
+                   f"visits, others on {others:.0%}")
+            extra += (f'<span class="pill status-good tip" data-tip="{e(tip)}">{icon("shopping-bag", 11)} '
+                      'Retail-friendly client</span>')
+    out = (f'<div class="client-strip"><span class="kind-chip kind-booking">{icon("user-circle", 17)}</span>'
+           f'<div class="rec-info"><div class="rec-name">{e(title)}'
+           f'</div><div class="client-history">{e(history)}</div></div><div class="client-pills">{extra}</div></div>')
+    if client is not None and client["RFM_Tier"] == "At-Risk Regular":
+        out += note("watch", "alert-triangle", "At-Risk Regular: this client has not come for a while. Offer to book "
+                                               "the next session today with the current win-back offer.")
+    return f'<div class="card">{out}</div>'
 
 
-TIER_STATUS = {"Champion": "good", "Active Regular": "good", "At-Risk Regular": "watch"}
+def card_markup(rank: int, c: dict, persona: str | None) -> str:
+    """Product, price, evidence and talking point of one card."""
+    known = c["product"] in products.index
+    name = products.loc[c["product"], "item_name"] if known else c.get("product_name", c["product"])
+    category = products.loc[c["product"], "category"] if known else "Other Retail"
+    price = products.loc[c["product"], "unit_price"] if known else float("nan")
+    trial = checkout.trial_size(c["product"], products)
+    source = {"item": f'After {c["treatment"]}',
+              "category": f'After {c["service_category"]} ({c["treatment"]})',
+              "fallback": f'Most bought after {c["service_category"]} ({c["treatment"]})'}[c["kind"]]
+    pitch = talking_point(c["service_category"], name, category, persona, trial=trial[0] if trial else None)
+    chip = ""
+    if trial and persona and ("Package" in persona or "Promo" in persona):
+        chip = (f'<div class="flag-chip">{icon("bulb", 14)} Smaller size: {e(trial[0])} ({fmt_myr(trial[1])}), '
+                'check the stock</div>')
+    status = BADGES[c["evidence_tier"]][1]
+    return (f'<div class="rec-grid"><div><div class="rec-head"><span class="rank-badge status-{status}">{rank}</span>'
+            f'<span class="kind-chip kind-{c["kind"]}">{icon(KIND_ICON[c["kind"]], 17)}</span>'
+            f'<div class="rec-info"><div class="rec-name">{e(name)}</div>'
+            f'<div class="rec-sub" title="{e(source)}">{e(source)}</div></div></div>'
+            f'<div class="rec-pills">{badge(c["evidence_tier"])}<span class="rec-price">{fmt_myr(price)}</span></div>'
+            f'<p class="rec-caption">{e(checkout.evidence_line(c))}</p></div>'
+            f'<div class="rec-pitch"><div class="talking-point">{label("message-chatbot", "Talking point")}{e(pitch)}'
+            f'</div>{chip}</div></div>')
+
+
+def explain_markup(c: dict) -> str:
+    """The numbers of one card, one sentence each, and the meaning of the three badges."""
+    what = "a product of this type" if c["kind"] == "category" else "the product"
+    if c["kind"] == "fallback":
+        rows = [("Lift", f'{c["lift"]:.1f}x', "how often these clients buy the product compared with the average "
+                                              "treatment client (1x = no difference)."),
+                ("Confidence", f'{c["attach_share"]:.1%}', "the share of visits with this type of treatment that "
+                                                           "included the product."),
+                ("Zhang and q-value", "not calculated", "there are too few visits for a rule.")]
+    else:
+        q = "not tested" if pd.isna(c["q_value"]) else f'{c["q_value"]:.2f}'
+        rows = [("Lift", f'{c["lift"]:.1f}x', f"how often these clients buy {what} compared with the average "
+                 f'treatment client. The card shows {c["shrunk_lift"]:.1f}x, a careful estimate that moves closer to '
+                 "1x when there are few visits."),
+                ("Confidence", f'{c["confidence"]:.1%}', f"the share of visits with this treatment that included {what}."),
+                ("Zhang", f'{c["zhangs_metric"]:+.2f}', "+1 = clients buy it much more often with this treatment than "
+                                                       "without it, 0 = no link, below 0 = less often."),
+                ("q-value", q, "the expected share of false alarms among patterns at least this strong. It is strict "
+                               "because we checked many pairs at once. The “sure” percentage on the card looks "
+                               "at this pair alone.")]
+    metrics = "".join(f"<li><b>{name}</b> {value}: {text}</li>" for name, value, text in rows)
+    meanings = "".join(f"<li>{badge(tier)} {BADGES[tier][3]}</li>" for tier in checkout.TIERS)
+    return f'<ul class="explain">{metrics}{meanings}</ul>'
+
+
+def log_buttons(c: dict, code: str | None, selected: list[str]):
+    """Three buttons for the pilot. Each click adds one row to the pilot log."""
+    message = ""  # shown below the buttons, so that they do not move after a click
+    for outcome, text in [("bought", "Offered - bought"), ("not bought", "Offered - not bought"),
+                          ("not offered", "Not offered")]:
+        if st.button(text, key=f"log_{c['product']}_{outcome}", width="stretch"):
+            try:
+                checkout.log_offer(PILOT_LOG, code, selected, c["product"], c["evidence_tier"], outcome)
+                message = (f'<div class="saved">{icon("circle-check", 12)} Saved: {outcome}</div>')
+            except OSError:
+                message = ('<div class="saved saved-error">The answer could not be saved. Is the pilot log open in '
+                           'another program?</div>')
+    if message:
+        show(message)
 
 
 with st.sidebar:
     show(label("user-search", "Client"))
-    code = st.text_input("Customer Code (optional)", placeholder="e.g. CS00142").strip().upper()
-    client = segs.loc[code] if code and code in segs.index else None
+    code = st.text_input("Customer Code (optional)", placeholder="e.g. CS00142", key="code").strip().upper()
+    client = data["clients"].loc[code] if code in data["clients"].index else None
     if code and client is None:
         show(note("watch", "alert-triangle", "Customer Code not found. The client is treated as a walk-in."))
-
-    personas = [UNKNOWN] + sorted(profiles["persona"].tolist())
-    default_persona = client["persona"] if client is not None else UNKNOWN
-    persona = st.selectbox("Behavioral persona", personas, index=personas.index(default_persona),
-                           help="Set automatically from the Customer Code. You can change it if you know the client better.")
-    persona_arg = None if persona == UNKNOWN else persona
-
+    client_key = code if client is not None else checkout.WALK_IN
+    personas = [UNKNOWN] + data["personas"]
+    default = client["persona"] if client is not None and client["persona"] in personas else UNKNOWN
+    persona = st.selectbox("Persona", personas, index=personas.index(default), key=f"persona_{client_key}",
+                           help="Filled in from the Customer Code. Change it if you know the client better.")
+    package = st.checkbox("Paid with package", key="package",
+                          help="The client pays this visit with a prepaid package.")
     st.divider()
     show(label("adjustments-horizontal", "Settings"))
-    stable_only = st.toggle("Only patterns confirmed in recent months", value=False,
-                            help="Only show rules that still hold in the last 20% of dates.")
-    max_recs = st.slider("Max. product suggestions", 1, 5, 3)
+    solid_only = st.toggle("Only strong or some evidence", key="solid_only", help="Hide the exploratory suggestions.")
 
-show(f"""<div class="app-head"><div class="brand-chip">{icon("massage", 24)}</div><div>
-<div class="app-title">Front-Desk Checkout Assistant</div>
-<div class="app-sub">Select the treatment(s) the client just finished. The app suggests take-home products that
-clients with the same treatment buy more often than average, together with a talking point.</div></div></div>""")
+show(f'<div class="app-head"><div class="brand-chip">{icon("massage", 22)}</div><div>'
+     '<div class="app-title">Front-Desk Checkout Assistant</div>'
+     '<div class="app-sub">What to offer after the treatment, how sure we are, and what to say.</div></div></div>')
+show(client_strip(code, client, persona, package))
 
-left, right = st.columns([2.1, 1], gap="medium")
-
-client_html = card_header("user-circle", "Client", e(code) if client is not None else "Walk-in")
-client_html += (f'<div class="persona-box"><span class="kind-chip kind-booking">{icon("user-circle", 17)}</span>'
-                f'<div><div class="persona-name">{e(persona)}</div><div class="persona-sub">Behavioral persona</div></div></div>')
-if client is not None:
-    tier = client["RFM_Tier"]
-    client_html += f"""<dl class="data-list">
-<div class="data-row"><dt>{icon("crown", 13)} Value tier</dt><dd><span class="pill status-{TIER_STATUS.get(tier, 'accent')}">{e(tier)}</span></dd></div>
-<div class="data-row"><dt>{icon("calendar-event", 13)} Visits</dt><dd>{int(client['N_Visits'])}</dd></div>
-<div class="data-row"><dt>{icon("shopping-bag", 13)} Retail share of spend</dt><dd>{client['Retail_Spend_Ratio']:.0%}</dd></div>
-<div class="data-row"><dt>{icon("package", 13)} Package visits</dt><dd>{client['Package_FOC_Ratio']:.0%}</dd></div>
-</dl>"""
-    if tier == "At-Risk Regular":
-        client_html += note("watch", "alert-triangle", "At-Risk Regular: this client has not come for a while. Offer to "
-                                                       "book the next session today with the current win-back offer.")
-else:
-    client_html += '<div class="rec-sub">Enter a Customer Code in the sidebar to see the client snapshot.</div>'
-show(f'<div class="card">{client_html}</div>', right)
-
-rule_categories = set(cat_rules["service_category"])
-order = sorted(services.index, key=lambda c: (c not in rule_services, services.loc[c, "item_name"].lower()))
-with left.container(key="card_treatments"):
-    show(card_header("hand-finger", "Completed treatment(s)", "★ = proven product pairing"))
-    selected = st.multiselect(
-        "Completed treatment(s)", order,
-        format_func=lambda c: ("★ " if c in rule_services else "") + services.loc[c, "item_name"],
-        placeholder="Start typing a treatment name…", label_visibility="collapsed",
-        help="★ = the treatment has its own proven product pairing. Treatments without ★ still get suggestions "
-             "from their treatment category if the category has one.")
+with st.container(key="card_treatments"):
+    show(card_header("hand-finger", "Completed treatment(s)",
+                     "★ = we have strong or some evidence for a product after this treatment"))
+    box, option = st.columns([5, 1.15], vertical_alignment="center")
+    older = option.checkbox("Show older treatments", key="older", help="Also show treatments without any visit in the "
+                                                                       "last 12 months of the data.")
+    keep = visited | set(st.session_state.get("treatments", []))
+    options = sorted(services.index if older else services.index[services.index.isin(keep)],
+                     key=lambda c: (c not in starred, services.loc[c, "item_name"].lower()))
+    selected = box.multiselect("Completed treatment(s)", options, key="treatments", label_visibility="collapsed",
+                               format_func=lambda c: ("★ " if c in starred else "") + services.loc[c, "item_name"],
+                               placeholder="Start typing a treatment name…")
 
 if not selected:
-    show(note("empty", "hand-finger", "Choose at least one treatment to see recommendations."), left)
-    st.stop()
+    show(note("empty", "hand-finger", "Choose at least one treatment to see recommendations."))
+else:
+    cards = checkout.product_cards(selected, services, rules, cat_rules, data["choices"], solid_only)
+    if not cards and solid_only:
+        show(note("empty", "info-circle", "No pattern with strong or some evidence for this treatment yet. Switch off "
+                                          "“Only strong or some evidence” to see exploratory ideas."))
+    elif not cards:
+        show(note("empty", "info-circle", "No product purchases after this type of treatment yet."))
+    for rank, c in enumerate(cards, start=1):
+        with st.container(key=f"card_rec_{rank}"):
+            left, right = st.columns([5, 1.15], gap="medium", vertical_alignment="center")
+            with left:
+                show(card_markup(rank, c, None if persona == UNKNOWN else persona))
+                with st.expander("What do these numbers mean?"):
+                    show(explain_markup(c))
+            with right:
+                log_buttons(c, code if client is not None else None, selected)
 
-sel = set(selected)
-sel_cats = list(dict.fromkeys(services.loc[selected, "category"]))
+    bookings = checkout.next_bookings(selected, rules, sold, solid_only)
+    if not bookings.empty:
+        rows = "".join(
+            f'<div class="rank-row"><span class="kind-chip kind-booking">{icon("calendar-plus", 16)}</span>'
+            f'<div class="rec-info"><div class="rec-name">{e(r["consequent_names"])}</div>'
+            f'<div class="rec-sub">{e(checkout.evidence_line(r | {"kind": "item", "treatment": r["antecedent_names"]}))}'
+            f'</div></div>{badge(r["evidence_tier"])}</div>' for r in bookings.to_dict("records"))
+        show(f'<div class="card">{card_header("calendar-plus", "Suggest for the next booking")}{rows}</div>')
 
+with st.expander("Pilot so far"):
+    log = checkout.read_pilot_log(PILOT_LOG)
+    if log.empty:
+        show('<p class="rec-caption">No offers saved yet. Use the buttons next to a product.</p>')
+    else:
+        rows = "".join(
+            f'<tr><td>{badge(tier)}</td><td>{int(r["offers"])}</td><td>{int(r["purchases"])}</td>'
+            f'<td>{"-" if pd.isna(r["conversion"]) else format(r["conversion"], ".0%")}</td></tr>'
+            for tier, r in checkout.pilot_summary(log).iterrows())
+        show('<table class="pilot-table"><tr><th>Evidence</th><th>Offers</th><th>Purchases</th><th>Conversion</th></tr>'
+             f'{rows}</table>')
 
-def product_info(pcode: str, fallback_name: str = ""):
-    if pcode in products.index:
-        return products.loc[pcode, "item_name"], products.loc[pcode, "category"], products.loc[pcode, "unit_price"]
-    return fallback_name or pcode, "Other Retail", float("nan")
-
-
-def pitch_html(scat: str, pcode: str, pname: str, pcat: str) -> str:
-    out = (f'<div class="talking-point">{label("message-chatbot", "Talking point")}'
-           f'{e(talking_point(scat, pname, pcat, persona_arg))}</div>')
-    if persona_arg and ("Package" in persona_arg or "Promo" in persona_arg) and pcode in products.index:
-        t = trial_size(pcode)
-        if t:
-            out += (f'<div class="flag-chip">{icon("bulb", 14)} Cheaper option for this client: '
-                    f'{e(t[0])} ({fmt_myr(t[1])})</div>')
-    return out
-
-
-rank = 0
-
-
-def rec_card(kind: str, kind_icon: str, status: str, pname: str, sub: str, price, body: str) -> str:
-    global rank
-    rank += 1
-    return (f'<div class="card"><div class="rec-head"><span class="rank-badge status-{status}">{rank}</span>'
-            f'<span class="kind-chip kind-{kind}">{icon(kind_icon, 17)}</span>'
-            f'<div class="rec-info"><div class="rec-name">{e(pname)}</div><div class="rec-sub">{sub}</div></div>'
-            f'<div class="rec-price">{fmt_myr(price)}</div></div>{body}</div>')
-
-
-sp = rules[(rules["direction"] == "S->P") & rules["antecedent_codes"].map(lambda a: set(a) <= sel)].copy()
-if stable_only:
-    sp = sp[sp["stable"]]
-sp["product"] = sp["consequent_codes"].str[0]
-sp = sp[~sp["product"].isin(sel)]
-sp_all = sp.sort_values(["stable", "lift", "confidence"], ascending=False).drop_duplicates("product")
-sp = sp_all.head(max_recs - 1 if max_recs > 1 else max_recs)
-shown = set(sp["product"])
-
-cr = cat_rules[cat_rules["service_category"].isin(sel_cats)].copy()
-if stable_only:
-    cr = cr[cr["stable"]]
-cr = cr.sort_values(["stable", "lift"], ascending=False)
-pick = choices[choices["active"] & (choices["visits_with_both"] >= 2) & (choices["lift"] > 1)]
-cat_cards = []
-for _, r in cr.iterrows():
-    if len(shown) + len(cat_cards) >= max_recs:
-        break
-    cand = pick[(pick["service_category"] == r["service_category"]) & (pick["retail_category"] == r["retail_category"])
-                & ~pick["item_code"].isin(shown | {c["item_code"] for c in cat_cards})]
-    if len(cand):
-        cat_cards.append({**r.to_dict(), **cand.iloc[0].add_prefix("p_").to_dict(), "item_code": cand.iloc[0]["item_code"]})
-if not cat_cards:
-    sp = sp_all.head(max_recs)
-
-with left:
-    show(card_header("shopping-bag", "Recommended take-home products", f"{len(sel)} treatment(s) selected"))
-    if sp.empty and not cat_cards:
-        show(note("info", "info-circle", "There is no proven product pairing for this treatment or its category yet. "
-                  "These are the products that clients with the same type of treatment buy most often."))
-        fb = (choices[choices["service_category"].isin(sel_cats) & choices["active"] & ~choices["item_code"].isin(sel)]
-              .sort_values(["visits_with_both", "lift"], ascending=False).drop_duplicates("item_code").head(max_recs))
-        if fb.empty:
-            show(note("watch", "alert-triangle", "No retail purchase history for this treatment category yet."))
-        for _, r in fb.iterrows():
-            pname, pcat, price = product_info(r["item_code"], r["product_name"])
-            body = (f'<p class="rec-caption">Bought in {r["attach_share"]:.1%} of {e(r["service_category"])} visits '
-                    f'({int(r["visits_with_both"])} visits)</p>'
-                    + pitch_html(r["service_category"], r["item_code"], pname, pcat))
-            show(rec_card("popular", "shopping-cart", "stale", pname, e(pcat), price, body))
-
-    for _, r in sp.iterrows():
-        pcode = r["product"]
-        pname, pcat, price = product_info(pcode, r["consequent_names"])
-        scat = services.loc[r["antecedent_codes"][0], "category"]
-        n_b, n_c = int(r["n_baskets_with_rule"]), int(r["n_clients_with_rule"])
-        body = (f'<div class="rec-pills"><span class="pill status-accent">{icon("target", 11)} Proven for this treatment</span>'
-                f'{stability_pill(r["stable"])}</div><div class="metric-grid">'
-                + metric("trending-up", "Lift", f"{r['lift']:.1f}×", "How many times more likely the client is to buy "
-                         "the product after this treatment, compared to the average treatment client. 1× = no effect.")
-                + metric("percentage", "Confidence", f"{r['confidence']:.0%}", "Share of clients with this treatment "
-                         "who bought the product in the same visit.")
-                + metric("link", "Zhang", f"{r['zhangs_metric']:+.2f}", "Strength of the link from -1 (clients avoid "
-                         "it) to +1 (always bought together). Above 0 = positive link.")
-                + metric("receipt", "Evidence", f"{n_b} visits", f"Seen in {n_b} visits by {n_c} different clients. "
-                         "The rule is specific to this treatment, so the evidence is thin. Use it as a strong hint.")
-                + f'</div><p class="rec-caption">Clients with this treatment are {r["lift"]:.1f}× more likely '
-                  f'to buy this product ({zhang_label(r["zhangs_metric"])}).</p>'
-                + pitch_html(scat, pcode, pname, pcat))
-        sub = f'{e(pcat)} · proven for {e(r["antecedent_names"])}'
-        show(rec_card("item", "target", "good" if r["stable"] else "watch", pname, sub, price, body))
-
-    for c in cat_cards:
-        pcode = c["item_code"]
-        pname, pcat, price = product_info(pcode, c["p_product_name"])
-        n_b, n_c, p_v = int(c["n_baskets_with_rule"]), int(c["n_clients_with_rule"]), int(c["p_visits_with_both"])
-        body = (f'<div class="rec-pills"><span class="pill status-accent">{icon("category-2", 11)} Proven for the '
-                f'treatment category</span>{stability_pill(c["stable"])}</div><div class="metric-grid">'
-                + metric("trending-up", "Category lift", f"{c['lift']:.1f}×", f"After a {c['service_category']} "
-                         "treatment, clients are this many times more likely than the average treatment client to buy "
-                         f"a {c['retail_category']} product.")
-                + metric("percentage", "Confidence", f"{c['confidence']:.0%}", f"Share of {c['service_category']} "
-                         f"visits that include a {c['retail_category']} product.")
-                + metric("receipt", "Evidence", f"{n_b} visits", f"The category pattern was seen in {n_b} visits by "
-                         f"{n_c} different clients.")
-                + metric("shopping-cart", "This product", f"{p_v} visits", f"Bought on {p_v} {c['service_category']} "
-                         f"visits ({c['p_attach_share']:.1%}), {c['p_lift']:.1f}× its rate on other treatment visits. "
-                         f"It is the most bought {c['retail_category']} product after these treatments.")
-                + f'</div><p class="rec-caption">Clients after {e(c["service_category"])} treatments are '
-                  f'{c["lift"]:.1f}× more likely to buy {e(c["retail_category"].lower())}. This is the product '
-                  'they choose most often.</p>'
-                + pitch_html(c["service_category"], pcode, pname, pcat))
-        sub = f'{e(pcat)} · proven for all {e(c["service_category"])} treatments'
-        show(rec_card("category", "category-2", "good" if c["stable"] else "watch", pname, sub, price, body))
-
-ss = rules[(rules["direction"] == "S->S") & rules["antecedent_codes"].map(lambda a: set(a) <= sel)].copy()
-ss["next"] = ss["consequent_codes"].str[0]
-ss = ss[~ss["next"].isin(sel)]
-if stable_only:
-    ss = ss[ss["stable"]]
-ss = ss.sort_values(["stable", "lift"], ascending=False).drop_duplicates("next").head(3)
-if not ss.empty:
-    rows = "".join(
-        f'<div class="rank-row"><span class="kind-chip kind-booking">{icon("calendar-plus", 16)}</span>'
-        f'<div class="rec-info"><div class="rec-name">{e(r["consequent_names"])}</div>'
-        f'<div class="rec-sub">Clients with {e(r["antecedent_names"])} are {r["lift"]:.0f}× more likely to also '
-        f'book it ({r["confidence"]:.0%} did).</div></div><span class="rank-chevron">{icon("chevron-right", 15)}</span></div>'
-        for _, r in ss.iterrows())
-    show(f'<div class="card">{card_header("calendar-plus", "Suggest for the next booking")}{rows}</div>', right)
-
-show(f"""<details class="card"><summary>{card_header("info-circle", "What do these numbers mean?",
-     '<span class="rank-chevron">' + icon("chevron-right", 15) + '</span>')}</summary><ul class="explain">
-<li>Lift ("How much more likely?"): a lift of 3× means that clients with this treatment buy the product three times
-  as often as clients in general. We count everything above 1.2× as a real pattern.</li>
-<li>Confidence ("How often does it happen today?"): 10% means that 1 in 10 clients with this treatment already buy the
-  product. Low confidence with high lift is an opportunity: the link is real, but most clients never get the offer.</li>
-<li>Zhang's metric ("How reliable is the link?"): goes from -1 to +1. Values near +1 mean the two are almost always
-  bought together. Values of 0 or lower mean there is no link.</li>
-<li>{icon("target", 13)} Proven for this treatment / {icon("category-2", 13)} proven for the treatment category: a
-  treatment suggestion comes from clients who had exactly this treatment. It is specific, but based on few visits. A
-  category suggestion comes from the whole treatment category (e.g. all laser treatments). It is based on many more
-  visits, and the product shown is the one these clients choose most often in that product category.</li>
-<li>Still holds in recent months: the pattern was found in older sales and checked again on the last 20% of
-  dates.</li>
-<li>Persona: the buying style of the client (e.g. Skincare Retail Buyers, Prepaid Package Redeemers). It changes how to
-  pitch (full-size routine, trial size or member offer), not what to recommend.</li>
-</ul></details>""", right)
-
-show(f'<div class="foot">{icon("shield-lock", 13)} Data: anonymized salon POS history (clients are only identified '
-     'by Customer Code). Recommendations come from FP-Growth association rules on item and category level, see '
-     'notebooks 02-03.</div>')
+last_day = data["last_day"]
+show(f'<div class="foot">{icon("shield-lock", 13)} Anonymized sales history until {last_day.day} {last_day:%b %Y}. '
+     'Clients are only identified by Customer Code.</div>')

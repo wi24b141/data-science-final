@@ -22,6 +22,7 @@ HISTORY_FEATURES = ["prior_visits", "is_first_visit", "days_since_prev", "tenure
 ALL_VISITS_FEATURES = VISIT_FEATURES + HISTORY_FEATURES
 # is_redemption_only is always 0 on visits with a paid treatment
 FEATURES = [f for f in ALL_VISITS_FEATURES if f != "is_redemption_only"]
+HISTORY_DISPLAY = ["visit_days", "last_product_date"]  # shown in the app, not used by the model
 FIRST_VISIT = {f: float(f == "is_first_visit") for f in HISTORY_FEATURES}
 
 
@@ -109,13 +110,20 @@ def add_history_features(visits: pd.DataFrame, L: pd.DataFrame) -> pd.DataFrame:
 
 
 def client_history_now(L: pd.DataFrame) -> pd.DataFrame:
-    """History features per client as of the day after the last date in the data (input for the app)."""
+    """History features per client as of the day after the last date in the data (input for the app).
+
+    visit_days counts the days with a treatment or a product purchase, last_product_date is the last purchase.
+    """
     days = _client_days(L)
     today = L["day"].max() + pd.Timedelta(days=1)
     now = pd.DataFrame({"customer_code": days["customer_code"].unique(), "day": today,
                         "visit": 0.0, "retail": 0.0, "package": 0.0, "retail_myr": 0.0})
     history = _history(pd.concat([days, now], ignore_index=True))
-    return history[history["day"] == today].set_index("customer_code")[HISTORY_FEATURES]
+    history = history[history["day"] == today].set_index("customer_code")[HISTORY_FEATURES]
+    history["visit_days"] = days[(days["visit"] > 0) | (days["retail"] > 0)].groupby("customer_code").size()
+    history["visit_days"] = history["visit_days"].fillna(0).astype(int)
+    history["last_product_date"] = days[days["retail"] > 0].groupby("customer_code")["day"].max()
+    return history
 
 
 def app_features(history_row: pd.Series | None, categories: list[str], month: int,
