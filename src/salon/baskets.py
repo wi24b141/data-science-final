@@ -1,4 +1,5 @@
 """Sessions and one-hot baskets."""
+import numpy as np
 import pandas as pd
 from mlxtend.preprocessing import TransactionEncoder
 
@@ -66,6 +67,12 @@ def service_visits(basket: pd.DataFrame, catalog: pd.DataFrame) -> pd.DataFrame:
     """
     svc = catalog.index[catalog["kind"] == "service"].intersection(basket.columns)
     return basket[basket[svc].any(axis=1)]
+
+
+def chronological_cut(days: pd.Series, frac: float = 0.8) -> pd.Timestamp:
+    """Last Train day: the first frac of the unique visit days are Train, the later days are Test."""
+    unique = np.sort(pd.to_datetime(pd.Series(days)).unique())
+    return pd.Timestamp(unique[int(np.floor(frac * len(unique))) - 1])
 
 
 def attachment_rate(sessions: pd.DataFrame) -> float:

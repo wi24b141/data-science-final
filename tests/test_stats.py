@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from scipy.stats import false_discovery_control, fisher_exact
 
-from salon import stats
+from salon import baskets, stats
 
 
 def rule_table(rows, n_total):
@@ -113,3 +113,9 @@ def test_evidence_tier():
     confirmed = pd.Series([True, False, True, False, False])
     assert stats.evidence_tier(sig, confirmed).tolist() == [
         "proven", "promising", "promising", "exploratory", "exploratory"]
+
+
+def test_chronological_cut_is_last_train_day():
+    days = pd.Series(pd.date_range("2024-01-01", periods=10)).repeat(3).sample(frac=1, random_state=0)
+    assert baskets.chronological_cut(days) == pd.Timestamp("2024-01-08")
+    assert baskets.chronological_cut(days, frac=0.5) == pd.Timestamp("2024-01-05")

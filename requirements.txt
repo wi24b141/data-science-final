@@ -9,3 +9,4 @@ pyarrow>=26
 jupyter
 nbconvert>=7.17
 ipykernel>=7.2
+pytest>=9
