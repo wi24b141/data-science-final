@@ -104,7 +104,7 @@ def holdout_line(card: dict) -> str:
     """What happened with the rule in the newest year of the data (the Test window of notebook 03)."""
     visits, bought = int(card["test_n_antecedent"]), int(card["test_n_rule"])
     if visits == 0:
-        return "Not sold in the newest year, so we could not check it."
+        return "This treatment was not sold in the newest year, so we could not check it."
     if bought == 0:
         return "Not seen again in the newest year."
     what, after = ("", card["treatment"]) if card["kind"] == "item" else (
