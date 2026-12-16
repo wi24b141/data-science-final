@@ -132,7 +132,7 @@ def test_evidence_line():
         "Seen in 3 of 60 Laser A visits from 3 clients; 9.0x more likely than an average treatment client. "
         "Not seen again in the newest year.")
     assert C.evidence_line(by_product["P3"]).endswith(
-        "average treatment client. Too new or too rare to check on recent visits.")
+        "average treatment client. Not sold in the newest year, so we could not check it.")
     fallback = cards(["T1"])[0]
     assert C.evidence_line(fallback) == "Bought in 2.0% of TCM & Wellness visits (2 visits)."
 

@@ -17,7 +17,7 @@ LASER, HIFU, ACUPUNCTURE, EMS = "S00005", "S00062", "TCM", "S00067"
 WALK_IN = "Unknown (walk-in)"
 BADGES = ["Strong evidence", "Some evidence", "Exploratory"]
 HOLDOUT_LINES = ["Also seen in the newest year: ", "Not seen again in the newest year.",
-                 "Too new or too rare to check on recent visits."]
+                 "Not sold in the newest year, so we could not check it."]
 
 
 @pytest.fixture
