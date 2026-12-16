@@ -125,6 +125,8 @@ def test_evidence_line():
     assert C.evidence_line(by_product["M1"]) == (
         "Masks: seen in 33 of 731 Laser & Energy Devices visits from 29 clients; 1.8x more likely than an average "
         "treatment client; 95% sure the effect is real. This product was bought on 17 of these visits.")
+    assert C.evidence_line(by_product["P1"]) == (  # no certainty on exploratory cards
+        "Seen in 3 of 60 Laser A visits from 3 clients; 9.0x more likely than an average treatment client.")
     fallback = cards(["T1"])[0]
     assert C.evidence_line(fallback) == "Bought in 2.0% of TCM & Wellness visits (2 visits)."
 

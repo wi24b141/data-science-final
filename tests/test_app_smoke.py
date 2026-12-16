@@ -230,6 +230,15 @@ def test_metric_texts(app):
     assert "almost always" not in text(app) and "above 1.2" not in text(app)
 
 
+def test_only_cards_with_evidence_say_how_sure_we_are(app):
+    select(app, LASER)
+    assert {"Some evidence", "Exploratory"} <= set(badges(app))
+    panels = [x.markdown[0].value for x in app.expander if x.label == "What do these numbers mean?"]
+    for card, tier, panel in zip(product_cards(app), badges(app), panels, strict=True):
+        assert ("sure the effect is real" in card) == (tier != "Exploratory")
+        assert ("“sure” percentage" in panel) == (tier != "Exploratory")
+
+
 def test_internal_words_are_not_in_the_ui(app):
     select(app, LASER, ACUPUNCTURE, HIFU, "TB00008")
     labels = [w.label + " " + (w.help or "") for kind in (app.checkbox, app.toggle, app.multiselect, app.selectbox)

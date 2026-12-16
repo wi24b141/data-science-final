@@ -313,6 +313,8 @@ def explain_markup(c: dict) -> str:
                                                            "included the product."),
                 ("Zhang and q-value", "not calculated", "there are too few visits for a rule.")]
     else:
+        sure = (" The “sure” percentage on the card looks at this pair alone."
+                if c["evidence_tier"] in checkout.SOLID_TIERS else "")
         q = "not tested" if pd.isna(c["q_value"]) else f'{c["q_value"]:.2f}'
         rows = [("Lift", f'{c["lift"]:.1f}x', f"how often these clients buy {what} compared with the average "
                  f'treatment client. The card shows {c["shrunk_lift"]:.1f}x, a careful estimate that moves closer to '
@@ -321,8 +323,7 @@ def explain_markup(c: dict) -> str:
                 ("Zhang", f'{c["zhangs_metric"]:+.2f}', "+1 = clients buy it much more often with this treatment than "
                                                        "without it, 0 = no link, below 0 = less often."),
                 ("q-value", q, "the expected share of false alarms among patterns at least this strong. It is strict "
-                               "because we checked many pairs at once. The “sure” percentage on the card looks "
-                               "at this pair alone.")]
+                               f"because we checked many pairs at once.{sure}")]
     metrics = "".join(f"<li><b>{name}</b> {value}: {text}</li>" for name, value, text in rows)
     meanings = "".join(f"<li>{badge(tier)} {BADGES[tier][3]}</li>" for tier in checkout.TIERS)
     return f'<ul class="explain">{metrics}{meanings}</ul>'

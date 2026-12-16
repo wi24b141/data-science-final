@@ -101,14 +101,21 @@ def certainty(p: float) -> str:
 
 
 def evidence_line(card: dict) -> str:
-    """The numbers behind a product card in one plain line."""
+    """The numbers behind a product card in one plain line.
+
+    Exploratory cards do not say how sure we are: prob_lift_gt1 looks at one pair alone and ignores that many
+    pairs were checked.
+    """
     if card["kind"] == "fallback":
         n = int(card["visits_with_both"])
         return (f"Bought in {card['attach_share']:.1%} of {card['service_category']} visits "
                 f"({n} visit{'s' if n != 1 else ''}).")
     counts = f"een in {int(card['n_baskets_with_rule'])} of {int(card['n_baskets_with_antecedent'])}"
     effect = (f"visits from {int(card['n_clients_with_rule'])} clients; {card['shrunk_lift']:.1f}x more likely than "
-              f"an average treatment client; {certainty(card['prob_lift_gt1'])} sure the effect is real.")
+              "an average treatment client")
+    if card["evidence_tier"] in SOLID_TIERS:
+        effect += f"; {certainty(card['prob_lift_gt1'])} sure the effect is real"
+    effect += "."
     if card["kind"] == "item":
         return f"S{counts} {card['treatment']} {effect}"
     return (f"{card['retail_category']}: s{counts} {card['service_category']} {effect} "
