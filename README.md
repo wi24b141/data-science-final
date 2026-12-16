@@ -23,6 +23,7 @@ notebooks/
   01_cleaning_eda.ipynb            Phase 1: cleaning, data audit, baskets, EDA, baseline attachment rate
   02_rules_segmentation.ipynb      Phase 2: item-level and two-level rules, RFM tiers, KMeans personas
   03_validation_simulation.ipynb   Phase 3: 80/20 chronological holdout, revenue simulation, app artifacts
+  04_purchase_propensity.ipynb     which treatment visits are likely to include a retail purchase (XGBoost, time-series CV)
 artifacts/                 generated anonymized outputs (input for the app)
 figures/                   PNG charts from the notebooks (for the report)
 app.py                     Streamlit Front-Desk Checkout Assistant
@@ -73,6 +74,7 @@ The notebooks must run in this order, because each one writes the artifacts for 
 * Chronological holdout: 6 of the 10 item-level Service → Retail rules that can be checked in the Test window keep Lift > 1.2. 14 of the 25 Phase 2 rules are labeled as stable. 8 of the 11 category rules are stable, including Laser → Masks. Machine & Luxe Facials → Cleansers & Toners is not confirmed. The Test window has only 294 treatment visits, so these checks are based on few purchases.
 * 7 behavioral personas, e.g. Skincare Retail Buyers, Prepaid Package Redeemers, Slimming & Body Package Regulars and Promo-Driven Machine & Luxe Facial Clients. They are archetypes on a continuum and not hard clusters (see notebook 02, section B6).
 * Revenue (10-15% conversion uplift, revenue and not margin because the POS cost fields are empty): the top 5 item-level pairs that are still active give about MYR 860-1,290 per quarter. The two-level prompts reach about 3 times more visits and give MYR 1,550-2,320 per quarter, or MYR 630-950 if we only count the category rules confirmed in the holdout. The two estimates are alternatives and should not be added.
+* Purchase propensity: on the Test visits the model has ROC-AUC 0.62 (90% interval 0.54-0.69) and PR-AUC 0.28 with a base rate of 0.18. The 30% of visits with the highest score include 51% of the buyers.
 
 ## Front-Desk Checkout Assistant
 
