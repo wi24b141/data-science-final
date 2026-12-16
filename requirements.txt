@@ -3,9 +3,11 @@ numpy>=2.4,<3
 matplotlib>=3.10,<4
 seaborn>=0.13.2,<0.14
 mlxtend>=0.25,<0.26
+xgboost>=2,<4
 scikit-learn>=1.9,<2
 streamlit>=1.68,<2
 pyarrow>=26
 jupyter
 nbconvert>=7.17
 ipykernel>=7.2
+pytest>=9

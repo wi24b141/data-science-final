@@ -34,11 +34,13 @@ PERSONA_ANGLE = {
     "Slimming & Body Package Regulars": "To get the most out of your package sessions, add {product} to your routine between visits.",
     "Promo-Driven": "We can check today's member offer on {product} for you.",
     "Package Regulars": "As a package member, a trial or travel size of {product} is an easy add-on to try first.",
-    "default": "Many clients with the same treatment take {product} home to extend the results.",
+    "Package without trial size": "As a package member, you can use {product} at home between your sessions.",
+    "default": "Some of our clients take {product} home after this kind of treatment.",
 }
 
 
-def persona_angle(persona: str | None, product: str) -> str:
+def persona_angle(persona: str | None, product: str, trial: str | None = None) -> str:
+    """One sentence for the persona. trial is the name of a smaller size of the product, if there is one."""
     if persona and persona in PERSONA_ANGLE:
         tpl = PERSONA_ANGLE[persona]
     elif persona and persona.startswith("Promo-Driven"):
@@ -47,11 +49,16 @@ def persona_angle(persona: str | None, product: str) -> str:
         tpl = PERSONA_ANGLE["Package Regulars"]
     else:
         tpl = PERSONA_ANGLE["default"]
+    if "trial or travel size" in tpl:
+        if trial is None:
+            tpl = PERSONA_ANGLE["Package without trial size"]
+        else:
+            product = trial
     return tpl.format(product=product)
 
 
 def talking_point(service_category: str, product_name: str, product_category: str,
-                  persona: str | None = None) -> str:
+                  persona: str | None = None, trial: str | None = None) -> str:
     benefit = TREATMENT_BENEFIT.get(service_category, TREATMENT_BENEFIT["Other Service"])
     role = PRODUCT_ROLE.get(product_category, PRODUCT_ROLE["Other Retail"])
-    return f"“Because {benefit}, {role}. {persona_angle(persona, product_name)}”"
+    return f"“Because {benefit}, {role}. {persona_angle(persona, product_name, trial)}”"
