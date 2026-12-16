@@ -14,6 +14,8 @@ NUMERIC_COLS = ["price", "qty", "line_discount", "credit", "line_total",
 TICKET_LEVEL_COLS = ["ticket_no", "ticket_subtotal", "ticket_discount", "ticket_tax",
                      "ticket_total", "ticket_received", "payment_method"]
 PII_COLS = ["customer"]
+# Items with the wrong POS type. HARMONY FACIAL is a facial treatment, but the POS codes it as a retail product (type P).
+KIND_OVERRIDES = {"P00058": "service"}
 
 
 def normalize_code(s: pd.Series) -> pd.Series:
@@ -55,7 +57,8 @@ def cast_types(df: pd.DataFrame) -> pd.DataFrame:
     for c in ["prepaid", "foc", "package_item"]:
         out[c] = out[c].astype("string").str.strip().eq("Yes")
     out["type"] = out["type"].astype("string").str.strip()
-    out["kind"] = out["type"].map(config.TYPE_TO_KIND).fillna("other")
+    by_type = out["type"].map(config.TYPE_TO_KIND)
+    out["kind"] = out["item_code"].map(KIND_OVERRIDES).fillna(by_type).fillna("other")
     return out
 
 
@@ -79,6 +82,8 @@ def classify_lines(df: pd.DataFrame) -> pd.DataFrame:
     foc_redemption: service with FOC = Yes (prepaid package session)
     zero_value_redemption: service with Total = 0 and FOC = No
     promo_freebie: free retail item
+    package_component: retail item with Package Item = Yes and Total > 0. The total is a share of the
+        package price and not a purchase at the counter, so it counts as package revenue.
     package_purchase: C/G lines
     credit_movement: T/U/CP/CP(R)/SP(R) lines
     refund: service or retail line with a negative total
@@ -91,12 +96,13 @@ def classify_lines(df: pd.DataFrame) -> pd.DataFrame:
         kind.isin(["service", "retail"]) & (t < 0),
         kind.eq("service") & df["foc"],
         kind.eq("retail") & (df["foc"] | (t == 0)),
+        kind.eq("retail") & df["package_item"],
         kind.eq("service") & (t == 0),
         kind.eq("service") & (t > 0),
         kind.eq("retail") & (t > 0),
     ]
     choices = ["package_purchase", "credit_movement", "refund", "foc_redemption",
-               "promo_freebie", "zero_value_redemption", "paid_service", "paid_retail"]
+               "promo_freebie", "package_component", "zero_value_redemption", "paid_service", "paid_retail"]
     out = df.copy()
     out["line_class"] = np.select(conditions, choices, default="unclassified")
     out["is_paid_item"] = out["line_class"].isin(["paid_service", "paid_retail"])

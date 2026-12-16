@@ -150,11 +150,25 @@ def test_holdout_status_needs_two_test_purchases():
         "confirmed", "too few test purchases", "not confirmed", "not confirmed", "not observable"]
 
 
+def tiers(rows):
+    """Tiers for (train_sig_label, confirmed, train_lift, test_lift) rows."""
+    df = pd.DataFrame(rows, columns=["train_sig_label", "confirmed", "train_lift", "test_lift"])
+    return stats.evidence_tier(df["train_sig_label"], df["confirmed"], df["train_lift"], df["test_lift"]).tolist()
+
+
 def test_evidence_tier():
-    train_sig_label = pd.Series(["significant", "significant", "suggestive", "suggestive", "not significant"])
-    confirmed = pd.Series([True, False, True, False, False])
-    assert stats.evidence_tier(train_sig_label=train_sig_label, confirmed=confirmed).tolist() == [
+    assert tiers([("significant", True, 5.0, 3.0), ("significant", False, 5.0, 1.1), ("suggestive", True, 5.0, 3.0),
+                  ("suggestive", False, 5.0, 1.1), ("not significant", False, 5.0, 1.1)]) == [
         "proven", "promising", "promising", "exploratory", "exploratory"]
+
+
+def test_evidence_tier_needs_consistent_direction():
+    assert tiers([("not significant", True, 0.55, 3.0),       # confirmed on Test, but Train points the other way
+                  ("not significant", True, np.nan, 3.0),     # the treatment was never seen in Train
+                  ("significant", False, 8.0, 0.4),           # significant on Train, but Test points the other way
+                  ("significant", False, 8.0, 0.0),
+                  ("significant", False, 8.0, np.nan)]) == [  # not observable in Test
+        "exploratory", "exploratory", "exploratory", "exploratory", "promising"]
 
 
 def test_chronological_cut_is_last_train_day():

@@ -108,9 +108,15 @@ def holdout_status(df: pd.DataFrame, min_lift: float = MIN_LIFT,
         ["not observable", "confirmed", "too few test purchases"], default="not confirmed"), index=df.index)
 
 
-def evidence_tier(train_sig_label: pd.Series, confirmed: pd.Series) -> pd.Series:
-    """proven = significant on Train and confirmed on Test, promising = one of the two, else exploratory."""
+def evidence_tier(train_sig_label: pd.Series, confirmed: pd.Series, train_lift: pd.Series,
+                  test_lift: pd.Series) -> pd.Series:
+    """proven = significant on Train and confirmed on Test, promising = one of the two, else exploratory.
+
+    The lift must be above 1 in Train, and also in Test if it is observable there (not NaN).
+    Otherwise the two periods point in different directions and the rule is exploratory.
+    """
     sig = train_sig_label == "significant"
     confirmed = confirmed.astype(bool)
-    return pd.Series(np.select([sig & confirmed, sig | confirmed], ["proven", "promising"],
-                               default="exploratory"), index=train_sig_label.index)
+    same_direction = (train_lift > 1) & (test_lift.isna() | (test_lift > 1))
+    return pd.Series(np.select([same_direction & sig & confirmed, same_direction & (sig | confirmed)],
+                               ["proven", "promising"], default="exploratory"), index=train_sig_label.index)

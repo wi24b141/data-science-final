@@ -5,7 +5,10 @@ import numpy as np
 import pandas as pd
 from mlxtend.frequent_patterns import association_rules, fpgrowth
 
+from . import baskets
 from .config import MIN_LIFT
+
+PACKAGE_SHARE_LIMIT = 0.5
 
 
 def item_catalog(lines: pd.DataFrame, merged: bool = True) -> pd.DataFrame:
@@ -134,6 +137,28 @@ def add_client_counts(rules: pd.DataFrame, basket: pd.DataFrame) -> pd.DataFrame
     out["n_clients_with_rule"] = [
         client[basket[list(a) + list(c)].all(axis=1)].nunique()
         for a, c in zip(out["antecedent_codes"], out["consequent_codes"])]
+    return out
+
+
+def add_package_share(rules: pd.DataFrame, lines: pd.DataFrame) -> pd.DataFrame:
+    """Share of the visits behind each rule in which all items of the rule were sold inside a package.
+
+    is_package_composition marks the rules where this share is at least PACKAGE_SHARE_LIMIT.
+    These rules show what is in a package and not what clients add to a treatment.
+    """
+    paid = baskets.add_session_id(baskets.basket_lines(lines))
+    col = baskets.item_col(paid)
+    bought = paid.groupby("session_id")[col].agg(frozenset)
+    in_package = paid[paid["package_item"].astype(bool)].groupby("session_id")[col].agg(frozenset)
+    in_package = in_package.reindex(bought.index).map(lambda s: s if isinstance(s, frozenset) else frozenset())
+    shares = []
+    for a, c in zip(rules["antecedent_codes"], rules["consequent_codes"]):
+        items = {*a, *c}
+        support = bought.map(lambda s: items <= s)
+        shares.append(in_package[support].map(lambda s: items <= s).mean())
+    out = rules.copy()
+    out["package_share"] = np.array(shares, dtype=float)
+    out["is_package_composition"] = out["package_share"] >= PACKAGE_SHARE_LIMIT
     return out
 
 
