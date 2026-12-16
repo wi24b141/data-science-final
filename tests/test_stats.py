@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from scipy.stats import false_discovery_control, fisher_exact
 
-from salon import baskets, stats
+from salon import baskets, rules, stats
 
 
 def rule_table(rows, n_total):
@@ -40,6 +40,48 @@ def test_family_mask_limits_the_bh_family():
     np.testing.assert_allclose(out.loc[mask, "q_value"], false_discovery_control(out.loc[mask, "p_value"]))
     assert np.isnan(out.loc[1, "q_value"])
     assert out["p_value"].notna().all()
+
+
+def test_min_achievable_p_matches_perfect_table():
+    out = stats.min_achievable_p([3, 2], [3, 5], 1808)
+    assert out[0] == pytest.approx(stats.fisher_greater(3, 3, 3, 1808))
+    assert out[1] == pytest.approx(stats.fisher_greater(2, 2, 5, 1808))
+
+
+def test_testable_family_drops_rare_pairs():
+    # One visit with a very common product: even a perfect overlap has p = 1000/1808.
+    out = stats.testable_family([1, 1, 50], [1, 1000, 1000], 1808)
+    assert out.dtype == bool
+    assert out.tolist() == [True, False, True]
+
+
+def test_testable_family_drops_items_without_visits():
+    assert stats.testable_family([0, 5], [5, 0], 1808).tolist() == [False, False]
+
+
+def test_prefix_columns():
+    df = stats.add_significance(rule_table([(5, 14, 6), (4, 40, 20)], 418), n_total=418)
+    train = rule_table([(3, 10, 5), (1, 30, 15)], 300).assign(**df[["p_value", "q_value", "sig_label"]])
+    out = stats.add_significance(train, n_total=300, prefix="train_")
+    assert set(out.columns) - set(train.columns) == {"train_p_value", "train_q_value", "train_sig_label"}
+    pd.testing.assert_frame_equal(out[train.columns], train)
+    assert out.loc[0, "train_p_value"] == pytest.approx(stats.fisher_greater(3, 10, 5, 300))
+
+
+def test_candidate_pairs_has_every_single_pair_and_the_mined_multi_item_rules():
+    basket = pd.DataFrame({"s1": [1, 1, 1, 0], "s2": [1, 1, 0, 1], "p1": [1, 1, 0, 0], "p2": [0, 0, 0, 1]},
+                          index=[f"C{i}|d" for i in range(4)]).astype(bool)
+    catalog = pd.DataFrame({"item_name": list(basket), "kind": ["service", "service", "retail", "retail"]},
+                           index=list(basket))
+    mined = rules.directed_rules(rules.mine(basket, 0.25), len(basket), catalog)
+    out = rules.candidate_pairs(basket, catalog, "S->P", mined).set_index("rule_key")
+    assert sorted(out.index) == ["s1>p1", "s1>p2", "s1|s2>p1", "s2>p1", "s2>p2"]
+    assert out.loc["s1>p2", "n_baskets_with_rule"] == 0
+    assert out.loc["s2>p1", ["n_baskets_with_rule", "n_baskets_with_antecedent"]].tolist() == [2, 3]
+    assert out.loc["s1|s2>p1", ["n_baskets_with_rule", "n_baskets_with_antecedent"]].tolist() == [2, 2]
+    assert out.loc["s1>p1", "consequent support"] == pytest.approx(0.5)
+    assert out.loc[["s1>p1", "s1|s2>p1", "s2>p2"], "n_baskets_with_consequent"].tolist() == [2, 2, 1]
+    assert sorted(rules.candidate_pairs(basket, catalog, "S->S")["rule_key"]) == ["s1>s2", "s2>s1"]
 
 
 def test_shrink_pulls_small_rules_to_one():
@@ -109,9 +151,9 @@ def test_holdout_status_needs_two_test_purchases():
 
 
 def test_evidence_tier():
-    sig = pd.Series(["significant", "significant", "suggestive", "suggestive", "not significant"])
+    train_sig_label = pd.Series(["significant", "significant", "suggestive", "suggestive", "not significant"])
     confirmed = pd.Series([True, False, True, False, False])
-    assert stats.evidence_tier(sig, confirmed).tolist() == [
+    assert stats.evidence_tier(train_sig_label=train_sig_label, confirmed=confirmed).tolist() == [
         "proven", "promising", "promising", "exploratory", "exploratory"]
 
 

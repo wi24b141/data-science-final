@@ -1,7 +1,7 @@
 """Statistical evidence for rules: significance tests, Bayesian shrinkage and bootstrap."""
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, false_discovery_control, fisher_exact
+from scipy.stats import beta, false_discovery_control, fisher_exact, hypergeom
 
 from .config import MIN_LIFT
 
@@ -17,25 +17,39 @@ def fisher_greater(n_both: int, n_ante: int, n_cons: int, n_total: int) -> float
     return float(fisher_exact(table, alternative="greater")[1])
 
 
-def add_significance(df: pd.DataFrame, n_total: int, family_mask=None) -> pd.DataFrame:
-    """Add p_value, q_value (Benjamini-Hochberg) and sig_label.
+def min_achievable_p(n_ante, n_cons, n_total: int) -> np.ndarray:
+    """Smallest one-sided Fisher p-value that the marginal counts allow (the largest possible overlap)."""
+    n_ante, n_cons = np.asarray(n_ante), np.asarray(n_cons)
+    return hypergeom.sf(np.minimum(n_ante, n_cons) - 1, n_total, n_cons, n_ante)
+
+
+def testable_family(n_ante, n_cons, n_total: int, alpha: float = 0.05) -> np.ndarray:
+    """Tarone filter: True for pairs that could reach p <= alpha.
+
+    It uses only the marginal counts, so it does not look at the joint visits.
+    """
+    return min_achievable_p(n_ante, n_cons, n_total) <= alpha
+
+
+def add_significance(df: pd.DataFrame, n_total: int, family_mask=None, prefix: str = "") -> pd.DataFrame:
+    """Add p_value, q_value (Benjamini-Hochberg) and sig_label, with an optional column prefix.
 
     The BH correction runs over the rows in family_mask (default: all rows).
     Rows outside the family and rows without antecedent visits get no q-value.
     """
     out = df.copy()
     n_cons = (out["consequent support"] * n_total).round()
-    out["p_value"] = [
+    out[f"{prefix}p_value"] = [
         fisher_greater(int(k), int(a), int(c), n_total) if a > 0 else np.nan
         for k, a, c in zip(out["n_baskets_with_rule"], out["n_baskets_with_antecedent"], n_cons)]
     family = np.ones(len(out), dtype=bool) if family_mask is None else np.asarray(family_mask, dtype=bool)
-    family = family & out["p_value"].notna().to_numpy()
+    family = family & out[f"{prefix}p_value"].notna().to_numpy()
     q = np.full(len(out), np.nan)
     if family.any():
-        q[family] = false_discovery_control(out["p_value"].to_numpy()[family])
-    out["q_value"] = q
-    out["sig_label"] = np.select([q < Q_SIGNIFICANT, q < Q_SUGGESTIVE],
-                                 ["significant", "suggestive"], default="not significant")
+        q[family] = false_discovery_control(out[f"{prefix}p_value"].to_numpy()[family])
+    out[f"{prefix}q_value"] = q
+    out[f"{prefix}sig_label"] = np.select([q < Q_SIGNIFICANT, q < Q_SUGGESTIVE],
+                                          ["significant", "suggestive"], default="not significant")
     return out
 
 
@@ -94,9 +108,9 @@ def holdout_status(df: pd.DataFrame, min_lift: float = MIN_LIFT,
         ["not observable", "confirmed", "too few test purchases"], default="not confirmed"), index=df.index)
 
 
-def evidence_tier(sig_label: pd.Series, confirmed: pd.Series) -> pd.Series:
-    """proven = significant and confirmed in the holdout, promising = one of the two, else exploratory."""
-    sig = sig_label == "significant"
+def evidence_tier(train_sig_label: pd.Series, confirmed: pd.Series) -> pd.Series:
+    """proven = significant on Train and confirmed on Test, promising = one of the two, else exploratory."""
+    sig = train_sig_label == "significant"
     confirmed = confirmed.astype(bool)
     return pd.Series(np.select([sig & confirmed, sig | confirmed], ["proven", "promising"],
-                               default="exploratory"), index=sig_label.index)
+                               default="exploratory"), index=train_sig_label.index)
