@@ -100,26 +100,32 @@ def certainty(p: float) -> str:
     return "over 99%" if p > 0.99 else f"{int(np.floor(round(p * 100, 6)))}%"
 
 
-def evidence_line(card: dict) -> str:
-    """The numbers behind a product card in one plain line.
+def holdout_line(card: dict) -> str:
+    """What happened with the rule in the newest year of the data (the Test window of notebook 03)."""
+    visits, bought = int(card["test_n_antecedent"]), int(card["test_n_rule"])
+    if visits == 0:
+        return "Too new or too rare to check on recent visits."
+    if bought == 0:
+        return "Not seen again in the newest year."
+    what, after = ("", card["treatment"]) if card["kind"] == "item" else (
+        f"{card['retail_category']} ", card["service_category"])
+    return (f"Also seen in the newest year: {what}bought on {bought} of {visits} {after} "
+            f"visit{'s' if visits != 1 else ''}.")
 
-    Exploratory cards do not say how sure we are: prob_lift_gt1 looks at one pair alone and ignores that many
-    pairs were checked.
-    """
+
+def evidence_line(card: dict) -> str:
+    """The numbers behind a product card in plain sentences. Rules also say what happened in the newest year."""
     if card["kind"] == "fallback":
         n = int(card["visits_with_both"])
         return (f"Bought in {card['attach_share']:.1%} of {card['service_category']} visits "
                 f"({n} visit{'s' if n != 1 else ''}).")
     counts = f"een in {int(card['n_baskets_with_rule'])} of {int(card['n_baskets_with_antecedent'])}"
     effect = (f"visits from {int(card['n_clients_with_rule'])} clients; {card['shrunk_lift']:.1f}x more likely than "
-              "an average treatment client")
-    if card["evidence_tier"] in SOLID_TIERS:
-        effect += f"; {certainty(card['prob_lift_gt1'])} sure the effect is real"
-    effect += "."
+              "an average treatment client.")
     if card["kind"] == "item":
-        return f"S{counts} {card['treatment']} {effect}"
+        return f"S{counts} {card['treatment']} {effect} {holdout_line(card)}"
     return (f"{card['retail_category']}: s{counts} {card['service_category']} {effect} "
-            f"This product was bought on {card['product_visits']} of these visits.")
+            f"This product was bought on {card['product_visits']} of these visits. {holdout_line(card)}")
 
 
 def history_text(row: pd.Series) -> str:

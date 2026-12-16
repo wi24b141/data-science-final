@@ -16,6 +16,8 @@ if not (ART / "client_history.csv").exists():
 LASER, HIFU, ACUPUNCTURE, EMS = "S00005", "S00062", "TCM", "S00067"
 WALK_IN = "Unknown (walk-in)"
 BADGES = ["Strong evidence", "Some evidence", "Exploratory"]
+HOLDOUT_LINES = ["Also seen in the newest year: ", "Not seen again in the newest year.",
+                 "Too new or too rare to check on recent visits."]
 
 
 @pytest.fixture
@@ -230,13 +232,27 @@ def test_metric_texts(app):
     assert "almost always" not in text(app) and "above 1.2" not in text(app)
 
 
-def test_only_cards_with_evidence_say_how_sure_we_are(app):
+def test_cards_show_the_newest_year_and_no_certainty(app):
     select(app, LASER)
     assert {"Some evidence", "Exploratory"} <= set(badges(app))
+    assert "Also seen in the newest year: bought on 2 of 13 Picojoie Laser visits." in text(app)
     panels = [x.markdown[0].value for x in app.expander if x.label == "What do these numbers mean?"]
-    for card, tier, panel in zip(product_cards(app), badges(app), panels, strict=True):
-        assert ("sure the effect is real" in card) == (tier != "Exploratory")
-        assert ("“sure” percentage" in panel) == (tier != "Exploratory")
+    for card, panel in zip(product_cards(app), panels, strict=True):
+        assert sum(line in card for line in HOLDOUT_LINES) == 1
+        assert "% sure" not in card and "P(lift" not in card
+        assert "P(lift &gt; 1)" in panel and "this pair alone" in panel
+
+
+def test_every_rule_card_has_one_newest_year_line(app):
+    services = pd.read_csv(ART / "items.csv", index_col="item_code").query("kind == 'service'")
+    seen = set()
+    for code in services.drop_duplicates("category").index.union([LASER, HIFU, "S00002"]):
+        select(app, code, older=True)
+        for card in product_cards(app):
+            lines = [line for line in HOLDOUT_LINES if line in card]
+            assert len(lines) == (0 if "Most bought after" in card else 1)
+            seen.update(lines)
+    assert seen == set(HOLDOUT_LINES)
 
 
 def test_internal_words_are_not_in_the_ui(app):

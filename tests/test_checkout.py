@@ -11,25 +11,27 @@ SERVICES = pd.DataFrame(
     index=["L1", "L2", "T1", "B1"])
 
 
-def rule(ante, cons, tier, lift, direction="S->P", package=False):
+def rule(ante, cons, tier, lift, direction="S->P", package=False, test=(2, 13)):
     return {"direction": direction, "antecedent_codes": ante, "consequent_codes": [cons],
             "antecedent_names": " + ".join(SERVICES["item_name"].get(a, a) for a in ante), "consequent_names": cons,
             "evidence_tier": tier, "lift": lift + 0.5, "shrunk_lift": lift, "confidence": 0.05, "zhangs_metric": 0.4,
             "q_value": 0.3, "prob_lift_gt1": 0.956, "n_baskets_with_rule": 3, "n_baskets_with_antecedent": 60,
-            "n_clients_with_rule": 3, "is_package_composition": package}
+            "n_clients_with_rule": 3, "is_package_composition": package, "test_n_rule": test[0],
+            "test_n_antecedent": test[1]}
 
 
 RULES = pd.DataFrame([
-    rule(["L1"], "P1", "exploratory", 9.0),
+    rule(["L1"], "P1", "exploratory", 9.0, test=(0, 13)),
     rule(["L1"], "P2", "promising", 1.5),
-    rule(["L1"], "P3", "proven", 1.2),
+    rule(["L1"], "P3", "proven", 1.2, test=(0, 0)),
     rule(["L1"], "T1", "proven", 5.0, "S->S", package=True),
     rule(["L1"], "L2", "exploratory", 2.0, "S->S"),
     rule(["T1"], "B1", "promising", 8.0, "S->S"),
 ])
 CAT_RULES = pd.DataFrame([
     {**rule([], "", "promising", 1.8), "service_category": "Laser & Energy Devices", "retail_category": "Masks",
-     "n_baskets_with_rule": 33, "n_baskets_with_antecedent": 731, "n_clients_with_rule": 29},
+     "n_baskets_with_rule": 33, "n_baskets_with_antecedent": 731, "n_clients_with_rule": 29,
+     "test_n_rule": 4, "test_n_antecedent": 90},
 ]).drop(columns=["antecedent_codes", "consequent_codes", "antecedent_names", "consequent_names", "direction"])
 
 
@@ -120,15 +122,24 @@ def test_certainty_is_never_rounded_up(p, text):
 def test_evidence_line():
     by_product = {c["product"]: c for c in cards(["L1"], max_cards=9)}
     assert C.evidence_line(by_product["P2"]) == (
-        "Seen in 3 of 60 Laser A visits from 3 clients; 1.5x more likely than an average treatment client; "
-        "95% sure the effect is real.")
+        "Seen in 3 of 60 Laser A visits from 3 clients; 1.5x more likely than an average treatment client. "
+        "Also seen in the newest year: bought on 2 of 13 Laser A visits.")
     assert C.evidence_line(by_product["M1"]) == (
         "Masks: seen in 33 of 731 Laser & Energy Devices visits from 29 clients; 1.8x more likely than an average "
-        "treatment client; 95% sure the effect is real. This product was bought on 17 of these visits.")
-    assert C.evidence_line(by_product["P1"]) == (  # no certainty on exploratory cards
-        "Seen in 3 of 60 Laser A visits from 3 clients; 9.0x more likely than an average treatment client.")
+        "treatment client. This product was bought on 17 of these visits. Also seen in the newest year: Masks bought "
+        "on 4 of 90 Laser & Energy Devices visits.")
+    assert C.evidence_line(by_product["P1"]) == (
+        "Seen in 3 of 60 Laser A visits from 3 clients; 9.0x more likely than an average treatment client. "
+        "Not seen again in the newest year.")
+    assert C.evidence_line(by_product["P3"]).endswith(
+        "average treatment client. Too new or too rare to check on recent visits.")
     fallback = cards(["T1"])[0]
     assert C.evidence_line(fallback) == "Bought in 2.0% of TCM & Wellness visits (2 visits)."
+
+
+def test_holdout_line_with_one_visit():
+    card = {"kind": "item", "treatment": "Laser A", "test_n_rule": 1, "test_n_antecedent": 1}
+    assert C.holdout_line(card) == "Also seen in the newest year: bought on 1 of 1 Laser A visit."
 
 
 def test_history_text():
